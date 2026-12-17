@@ -9,6 +9,7 @@
 //   per thread: samples, share in the core / game / graphics / waiting (ntdll, win32u, kernelbase)
 //   per module: samples (all threads)
 //   PhysXCore.dll: the 400 hottest RVAs, with the thread they were seen on most
+//   a second module (default PhysXLoader.dll; PXPAR_SAMPLE_MOD=<name.dll>, or the name on the first line of par_sample.txt): its 400 hottest RVAs
 #include <windows.h>
 #include <tlhelp32.h>
 #include <psapi.h>
@@ -30,7 +31,8 @@ static Mod g_mod[MAX_MODS]; static int g_nmod;
 static Thr g_thr[MAX_THR]; static int g_nthr;
 static Rva g_rva[RVA_SLOTS];
 static unsigned char *g_core_lo, *g_core_hi, *g_self_lo, *g_self_hi;
-static Rva g_srva[RVA_SLOTS];                 // the same for this loader (its own hooks)
+static Rva g_srva[RVA_SLOTS];                 // the same for a second module: PXPAR_SAMPLE_MOD (default this loader)
+static char g_mod2[48] = "PhysXLoader.dll";
 static char g_out[MAX_PATH * 2];
 
 static void refresh_modules(void)
@@ -48,7 +50,7 @@ static void refresh_modules(void)
         GetModuleFileNameA(m[i], full, MAX_PATH);
         const char* b = strrchr(full, '\\'); strncpy(d->name, b ? b + 1 : full, sizeof(d->name) - 1);
         if (!_stricmp(d->name, "PhysXCore.dll")) { g_core_lo = d->lo; g_core_hi = d->hi; }
-        if (!_stricmp(d->name, "PhysXLoader.dll")) { g_self_lo = d->lo; g_self_hi = d->hi; }
+        if (!_stricmp(d->name, g_mod2)) { g_self_lo = d->lo; g_self_hi = d->hi; }
     }
 }
 
@@ -128,8 +130,8 @@ static void dump(double secs, unsigned rounds)
     n = 0; tot = 0;
     for (int i = 0; i < RVA_SLOTS; ++i) if (g_srva[i].n) { top[n++] = g_srva[i]; tot += g_srva[i].n; }
     qsort(top, n, sizeof(Rva), cmp_rva);
-    fprintf(f, "PhysXLoader.dll: %u samples, %d distinct RVAs; hottest:\n", tot, n);
-    for (int i = 0; i < n && i < 60; ++i) fprintf(f, "  %08x %6u %5.2f%%\n", top[i].rva, top[i].n, 100.0 * top[i].n / (tot ? tot : 1));
+    fprintf(f, "%s: %u samples, %d distinct RVAs; hottest:\n", g_mod2, tot, n);
+    for (int i = 0; i < n && i < 400; ++i) fprintf(f, "  %08x %6u %5.2f%%\n", top[i].rva, top[i].n, 100.0 * top[i].n / (tot ? tot : 1));
     fclose(f);
     memset(g_rva, 0, sizeof(g_rva)); memset(g_srva, 0, sizeof(g_srva));
     for (int t = 0; t < g_nthr; ++t) { Thr* T = &g_thr[t]; T->n = T->core = T->wait = 0; memset(T->per_mod, 0, sizeof(T->per_mod)); }
@@ -169,7 +171,9 @@ void par_sample_start(const char* dir)
     int on = (GetEnvironmentVariableA("PXPAR_SAMPLE", e, sizeof(e)) && e[0] == '1') || GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
     if (!on) return;
     snprintf(g_out, sizeof(g_out), "%sphysx_sample.txt", dir);
+    { char m[48]; if (GetEnvironmentVariableA("PXPAR_SAMPLE_MOD", m, sizeof m) && m[0]) strncpy(g_mod2, m, sizeof g_mod2 - 1);
+      FILE* f = fopen(p, "r"); if (f) { if (fgets(m, sizeof m, f)) { char* e2 = m + strlen(m); while (e2 > m && (e2[-1] == '\n' || e2[-1] == '\r' || e2[-1] == ' ')) *--e2 = 0; if (m[0]) strncpy(g_mod2, m, sizeof g_mod2 - 1); } fclose(f); } }   // par_sample.txt may name it
     HANDLE h = CreateThread(NULL, 256 * 1024, sample_thread, NULL, 0, NULL);
     if (h) { SetThreadPriority(h, THREAD_PRIORITY_TIME_CRITICAL); CloseHandle(h); }
-    logf_("par/sample: sampling profiler on -> %s", g_out);
+    logf_("par/sample: sampling profiler on -> %s (RVAs of PhysXCore.dll and %s)", g_out, g_mod2);
 }
