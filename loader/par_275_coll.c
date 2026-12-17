@@ -67,7 +67,7 @@ static Call* g_calls; static unsigned g_ncalls, g_capcalls;
 static Task* g_tasks; static unsigned g_ntasks, g_captasks;
 static int g_check;
 static unsigned char* g_snap; static size_t g_nsnap, g_capsnap; static int g_snap_bad;   // check mode: input of each call, saved before the original ran it
-static unsigned long long g_diff_rec[PREC / 4], g_diff_out[OUTREC / 4];               // check mode: mismatching dwords by offset
+static unsigned long long g_diff_rec[PREC / 4], g_diff_out[OUTREC / 4], g_diff_half[2][2];               // check mode: mismatching dwords by offset
 static struct { unsigned long long steps, par_steps, calls, parts, mism, shared_bad, checked; double us, us_par; DWORD last; } g_st;
 static LARGE_INTEGER g_freq;
 
@@ -264,7 +264,12 @@ static void run_checked(int threads)
     unsigned nprev = prev_slots(); unsigned long long h0 = shared_hash(nprev);
     count_fresh(ref);
     par_pool_run(task_fn, NULL, g_ntasks, threads);
+    static unsigned* raw; static size_t capraw; size_t ntot = 0; for (unsigned i = 0; i < g_ncalls; ++i) ntot += g_calls[i].a[3];
+    if (capraw < ntot * 2) { free(raw); raw = (unsigned*)malloc(ntot * 2 * sizeof(unsigned)); capraw = raw ? ntot * 2 : 0; }
+    if (raw) { size_t q = 0; for (unsigned i = 0; i < g_ncalls; ++i) { const Call* c = &g_calls[i]; const unsigned char* o = (const unsigned char*)(size_t)(c->a[1] + OUTREC * c->a[4]);
+        for (unsigned pp = 0; pp < c->a[3]; ++pp, o += OUTREC) { raw[q++] = *(const unsigned*)(o + 28); raw[q++] = *(const unsigned*)(o + 60); } } }
     resolve_pads();
+    static unsigned diag_left = 40; size_t q = 0;
     unsigned long long h1 = shared_hash(nprev);
     unsigned long long bad = 0;
     for (unsigned i = 0; i < g_ncalls; ++i) { const Call* c = &g_calls[i]; size_t np = (size_t)c->a[3]; unsigned char* out = (unsigned char*)(size_t)(c->a[1] + OUTREC * c->a[4]);
@@ -273,7 +278,14 @@ static void run_checked(int threads)
             const unsigned char* ro = ref + c->snap + np * PREC + p * OUTREC; const unsigned char* to = out + p * OUTREC;
             int b = 0;
             for (int k = 0; k < PREC; k += 4) if (memcmp(rr + k, tr + k, 4)) { ++g_diff_rec[k / 4]; b = 1; }
-            for (int k = 0; k < OUTREC; k += 4) if (memcmp(ro + k, to + k, 4)) { ++g_diff_out[k / 4]; b = 1; }
+            for (int k = 0; k < OUTREC; k += 4) if (memcmp(ro + k, to + k, 4)) { ++g_diff_out[k / 4]; b = 1;
+                if (k == 28 || k == 60) { if (memcmp(ro + k, to + k, 2)) ++g_diff_half[k == 60][0]; if (memcmp(ro + k + 2, to + k + 2, 2)) ++g_diff_half[k == 60][1]; } }
+            if (b && raw && diag_left) { --diag_left;
+                const unsigned char* rp = p ? ro - OUTREC : NULL;
+                logf_("par/275: DIAG call %u/%u part %u/%u task-start %d: ref %08X %08X  raw %08X %08X  res %08X %08X  ref-prev %08X %08X  entry %08X %08X",
+                      i, g_ncalls, (unsigned)p, (unsigned)np, (int)(p % CHUNK == 0), *(const unsigned*)(ro + 28), *(const unsigned*)(ro + 60), raw[q], raw[q + 1],
+                      *(const unsigned*)(to + 28), *(const unsigned*)(to + 60), rp ? *(const unsigned*)(rp + 28) : 0, rp ? *(const unsigned*)(rp + 60) : 0, c->pad[0], c->pad[1]); }
+            q += 2;
             if (b) ++bad;
         }
         memcpy((void*)(size_t)c->a[0], ref + c->snap, np * PREC); memcpy(out, ref + c->snap + np * PREC, np * OUTREC); }
@@ -315,7 +327,7 @@ static void __fastcall stage_hook(void* ctx, void* edx, unsigned a1, unsigned a2
         if (g_check) { char b[512]; int n = 0; b[0] = 0;
             for (int k = 0; k < PREC / 4; ++k) if (g_diff_rec[k] && n < 480) n += snprintf(b + n, sizeof b - n, " rec+%d:%llu", k * 4, g_diff_rec[k]);
             for (int k = 0; k < OUTREC / 4; ++k) if (g_diff_out[k] && n < 480) n += snprintf(b + n, sizeof b - n, " out+%d:%llu", k * 4, g_diff_out[k]);
-            if (n) logf_("par/275: CHECK differing dwords:%s", b); }
+            if (n) logf_("par/275: CHECK differing dwords:%s (16-bit halves: +28 lo %llu hi %llu, +60 lo %llu hi %llu)", b, g_diff_half[0][0], g_diff_half[0][1], g_diff_half[1][0], g_diff_half[1][1]); }
         if (g_check) logf_("par/275: CHECK %llu steps re-run threaded against the original: %llu particle mismatches, %llu steps with shared input changed (both must be 0); %llu of %llu calls entered with residue other than the previous call's carry", g_st.checked, g_st.mism, g_st.shared_bad, g_pst.fresh, g_pst.calls);
         g_st.steps = g_st.par_steps = g_st.calls = g_st.parts = 0; g_st.us = g_st.us_par = 0; g_st.checked = 0; g_st.last = now;
     }
