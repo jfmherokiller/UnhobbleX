@@ -44,6 +44,7 @@ UnhobbleX only patches PhysX builds it recognizes. Unsupported builds are left u
 | Mafia II Public Demo (Steam) | Same 2010 PhysX build as Mafia II Classic. |
 | Mirror's Edge | Mostly works, though some frame spikes still. |
 | Cryostasis Tech Demo | Particle/fluid collision and SPH on supported PhysX 2.7.3 builds. |
+| Crazy Machines 2 (Steam) | Fluid particle collision threaded, plus exact CRC/floor speed-ups, on the PhysX 2.7.5.22 core (PhysX System Software 9.09.1112). The game must be pinned to that core by hand for now (`UnhobbleX_PhysX\v2.7.5\`); the panel does not set it up yet. Loader only. |
 
 For games that use the system-wide PhysX (Metro 2033, Mafia II, Arkham Asylum, Cryostasis), setup unpacks a private copy from the PhysX installer that came with the game, so everyone runs the same build. It doesn't install anything system-wide. Running on a PC that has never had PhysX installed hasn't been fully tested much yet.
 

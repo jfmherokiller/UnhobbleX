@@ -615,6 +615,7 @@ int ovl_popup_lines(const OvlPopup* p, OvlLine* out, int max)
         add_line(&s, OVL_LINE_FEATURE, "THREADED CPU " OVL_ENGINE_NAME ": %d THREADS", p->threads);
         add_line(&s, OVL_LINE_FEATURE, OVL_EXACT_DETAIL);
         if (p->game == OVL_GAME_BL2) add_line(&s, OVL_LINE_FEATURE, "FLUID COLLISION + SPH PASSES THREADED");
+        else if (p->game == OVL_GAME_CM2) add_line(&s, OVL_LINE_FEATURE, "FLUID COLLISION THREADED");
         else add_line(&s, OVL_LINE_FEATURE, "SUPPORTED WORKLOADS RUN IN PARALLEL");
         break;
     case 2:

@@ -58,6 +58,10 @@ loader/par_273.h
 loader/par_273_coll.c
 loader/par_273_dyn.c
 loader/par_273_nbr.c
+loader/par_275.c
+loader/par_275_coll.c
+loader/par_pool.c
+loader/par_pool.h
 loader/par_280.c
 loader/me_shard_sleep.h
 loader/par_283_tri.c

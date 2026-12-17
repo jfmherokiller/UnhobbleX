@@ -33,7 +33,7 @@ C_ASSERT(offsetof(OvlFrame, ms) == offsetof(ParFrame, ms));
 C_ASSERT(offsetof(OvlFrame, t_ms) == offsetof(ParFrame, t_ms));
 C_ASSERT(offsetof(OvlFrame, flags) == offsetof(ParFrame, flags));
 C_ASSERT(OVL_KEY_PREV == PK_PREV && OVL_KEY_DETAILS == PK_DETAILS && OVL_KEY_TOGGLE == PK_TOGGLE && OVL_KEY_MOVE == PK_POSITION && OVL_KEY_RISE == PK_RISE && OVL_KEY_CANCEL == PK_CANCEL && OVL_KEY_RIGHT == PK_RIGHT && OVL_KEY_COUNT == PK_COUNT);
-C_ASSERT(OVL_GAME_METRO == PC_GAME_METRO && OVL_GAME_BL2 == PC_GAME_BL2 && OVL_GAME_ARKHAM == PC_GAME_ARKHAM && OVL_GAME_MIRRORS == PC_GAME_MIRRORS && OVL_GAME_CRYO == PC_GAME_CRYO && OVL_GAME_MAFIA == PC_GAME_MAFIA && OVL_GAME_ARKHAM_CITY == PC_GAME_ARKHAM_CITY);
+C_ASSERT(OVL_GAME_METRO == PC_GAME_METRO && OVL_GAME_BL2 == PC_GAME_BL2 && OVL_GAME_ARKHAM == PC_GAME_ARKHAM && OVL_GAME_MIRRORS == PC_GAME_MIRRORS && OVL_GAME_CRYO == PC_GAME_CRYO && OVL_GAME_MAFIA == PC_GAME_MAFIA && OVL_GAME_ARKHAM_CITY == PC_GAME_ARKHAM_CITY && OVL_GAME_CM2 == PC_GAME_CM2);
 
 // ================================================================================================ configuration
 #define MAX_FAILS 30                             // Direct3D failures without a successful draw in between before the overlay gives up

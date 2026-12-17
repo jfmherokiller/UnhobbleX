@@ -482,7 +482,12 @@ static void half_install(unsigned char* base)
 }
 
 // `base` = the 2.7.3 core, already identified by file size + CRC32 in par.c.
-void par_273_install(unsigned char* base)
+// The exact helper replacements on their own, for any core whose cell-hash CRC and CRT floor are this code: the 2.7.3 builds (below) and the 2.7.5.22 core
+// of PhysX 9.09.1112 (Crazy Machines 2, par_275.c), which has both functions byte for byte as in 2.7.3.50. `framed` = the 2.7.3.57 form (frame pointers).
+// crc / crcbit: the cell-hash CRC and its bitwise step; call1 / call2: the two call sites of the CRC (they use only ax afterwards, so a C replacement
+// that clobbers ecx/edx is safe there); floor_ / ctrlfp: the CRT floor and the control-word helper it calls at +0x13.
+static int g_helpers_done;
+void par_fluid_helpers_install(unsigned char* base, unsigned crc, unsigned crcbit, unsigned call1, unsigned call2, unsigned floor_, unsigned ctrlfp, int framed)
 {
     static const unsigned char sig_crc[]   = { 0x51, 0x56, 0x8B, 0x74, 0x24, 0x0C, 0x8B, 0xC6, 0xC1, 0xE8, 0x18, 0x50, 0x8D, 0x4C, 0x24, 0x08 };
     static const unsigned char sig_bit[]   = { 0x8B, 0x44, 0x24, 0x04, 0x33, 0xC9, 0x8A, 0x6C, 0x24, 0x08, 0x31, 0x08 };   // state ^= byte << 8
@@ -490,20 +495,28 @@ void par_273_install(unsigned char* base)
     // 2.7.3.57: the same code with a frame pointer (push ebp / mov ebp,esp / push ecx / push esi = 5 whole bytes to take for the detour)
     static const unsigned char sig_crc57[] = { 0x55, 0x8B, 0xEC, 0x51, 0x56, 0x8B, 0x75, 0x08, 0x8B, 0xC6, 0xC1, 0xE8, 0x18, 0x50, 0x8D, 0x4D, 0xFC };
     static const unsigned char sig_bit57[] = { 0x55, 0x8B, 0xEC, 0x0F, 0xB6, 0x4D, 0x0C, 0x8B, 0x45, 0x08, 0xC1, 0xE1, 0x08, 0x31, 0x08 };   // state ^= byte << 8
-    int b57 = par_273_build() == PAR_273_57;
-    int crc_ok = (b57 ? !memcmp(base + RVA_CRC, sig_crc57, sizeof(sig_crc57)) && !memcmp(base + RVA_CRCBIT, sig_bit57, sizeof(sig_bit57)) && *(unsigned*)(base + RVA_CRCBIT + 0x1E) == 0x1021
-                      : !memcmp(base + RVA_CRC, sig_crc, sizeof(sig_crc)) && !memcmp(base + RVA_CRCBIT, sig_bit, sizeof(sig_bit)) && *(unsigned*)(base + RVA_CRCBIT + 0x1B) == 0x1021)
-              && call_to(base, R273(0x284745), RVA_CRC) && call_to(base, R273(0x2847C5), RVA_CRC);
-    int floor_ok = !memcmp(base + RVA_FLOOR, sig_floor, sizeof(sig_floor)) && call_to(base, RVA_FLOOR + 0x13, RVA_CTRLFP)
-                && *(unsigned short*)(*(unsigned char**)(base + RVA_FLOOR + 0x0F)) == 0x173F;            // the control word it loads: round down
+    if (g_helpers_done) return;
+    g_helpers_done = 1;
+    int crc_ok = (framed ? !memcmp(base + crc, sig_crc57, sizeof(sig_crc57)) && !memcmp(base + crcbit, sig_bit57, sizeof(sig_bit57)) && *(unsigned*)(base + crcbit + 0x1E) == 0x1021
+                         : !memcmp(base + crc, sig_crc, sizeof(sig_crc)) && !memcmp(base + crcbit, sig_bit, sizeof(sig_bit)) && *(unsigned*)(base + crcbit + 0x1B) == 0x1021)
+              && call_to(base, call1, crc) && call_to(base, call2, crc);
+    int floor_ok = !memcmp(base + floor_, sig_floor, sizeof(sig_floor)) && call_to(base, floor_ + 0x13, ctrlfp)
+                && *(unsigned short*)(*(unsigned char**)(base + floor_ + 0x0F)) == 0x173F;              // the control word it loads: round down
     for (unsigned i = 0; i < 256; ++i) {
         unsigned c = i << 8;
         for (int k = 0; k < 8; ++k) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) : (c << 1);
         g_tab[i] = (unsigned short)c;
     }
     int r[4]; __cpuid(r, 1); g_sse41 = (r[2] >> 19) & 1;
-    if (crc_ok) g_crc_orig = (crc_fn)detour(base + RVA_CRC, b57 ? 5 : 6, (void*)crc_fast);
-    if (floor_ok) g_floor_orig = (floor_fn)detour(base + RVA_FLOOR, 5, (void*)floor_fast);
+    if (crc_ok) g_crc_orig = (crc_fn)detour(base + crc, framed ? 5 : 6, (void*)crc_fast);
+    if (floor_ok) g_floor_orig = (floor_fn)detour(base + floor_, 5, (void*)floor_fast);
+    logf_("par: cell-hash CRC %s, CRT floor %s (SSE4.1 %s)", g_crc_orig ? "table-driven" : (crc_ok ? "detour failed" : "signature mismatch - original"),
+          g_floor_orig ? "SSE4.1 fast path" : (floor_ok ? "detour failed" : "signature mismatch - original"), g_sse41 ? "yes" : "no: original floor");
+}
+
+void par_273_install(unsigned char* base)
+{
+    par_fluid_helpers_install(base, RVA_CRC, RVA_CRCBIT, R273(0x284745), R273(0x2847C5), RVA_FLOOR, RVA_CTRLFP, par_273_build() == PAR_273_57);
     par_273_nbr_install(base, g_ctl->dir);                               // SPH neighbour search on several threads (par_273_nbr.c)
     par_273_dyn_install(base, g_ctl->dir);                               // SPH density pass on several threads, same result (par_273_dyn.c)
     par_273_coll_install(base, g_ctl->dir);                              // skips collision tests that cannot reach (par_273_coll.c)
@@ -520,6 +533,4 @@ void par_273_install(unsigned char* base)
       if (g_m3_ok && start3 && g_ctl->enabled) { g_ctl->effects_mode = 1; logf_("par/273: starting in Mode 3 (par_enhanced.txt / PXPAR_CRYO_START_MODE=enhanced)"); }
       logf_("par/273: Mode 3 (UnhobbleX+) %s", g_m3_ok ? "offered" : GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES ? "withheld (par_nocryomode3.txt)" : "not available (the neighbour search is not hooked)"); }
     if (g_m3_ok) cryo_budget_install(base);
-    logf_("par/273: cell-hash CRC %s, CRT floor %s (SSE4.1 %s)", g_crc_orig ? "table-driven" : (crc_ok ? "detour failed" : "signature mismatch - original"),
-          g_floor_orig ? "SSE4.1 fast path" : (floor_ok ? "detour failed" : "signature mismatch - original"), g_sse41 ? "yes" : "no: original floor");
 }
