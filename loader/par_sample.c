@@ -29,7 +29,8 @@ typedef struct Rva { unsigned rva, n; } Rva;
 static Mod g_mod[MAX_MODS]; static int g_nmod;
 static Thr g_thr[MAX_THR]; static int g_nthr;
 static Rva g_rva[RVA_SLOTS];
-static unsigned char *g_core_lo, *g_core_hi;
+static unsigned char *g_core_lo, *g_core_hi, *g_self_lo, *g_self_hi;
+static Rva g_srva[RVA_SLOTS];                 // the same for this loader (its own hooks)
 static char g_out[MAX_PATH * 2];
 
 static void refresh_modules(void)
@@ -47,6 +48,7 @@ static void refresh_modules(void)
         GetModuleFileNameA(m[i], full, MAX_PATH);
         const char* b = strrchr(full, '\\'); strncpy(d->name, b ? b + 1 : full, sizeof(d->name) - 1);
         if (!_stricmp(d->name, "PhysXCore.dll")) { g_core_lo = d->lo; g_core_hi = d->hi; }
+        if (!_stricmp(d->name, "PhysXLoader.dll")) { g_self_lo = d->lo; g_self_hi = d->hi; }
     }
 }
 
@@ -68,18 +70,27 @@ static void refresh_threads(void)
     HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 te; te.dwSize = sizeof(te);
     if (s == INVALID_HANDLE_VALUE) return;
     DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+    static DWORD live[1024]; int nl = 0;
     if (Thread32First(s, &te)) do {
-        if (te.th32OwnerProcessID != pid || te.th32ThreadID == self) continue;
-        int j; for (j = 0; j < g_nthr; ++j) if (g_thr[j].tid == te.th32ThreadID) break;
-        if (j < g_nthr || g_nthr >= MAX_THR) continue;
-        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
-        if (!h) continue;
-        memset(&g_thr[g_nthr], 0, sizeof(Thr)); g_thr[g_nthr].tid = te.th32ThreadID; g_thr[g_nthr].h = h; ++g_nthr;
+        if (te.th32OwnerProcessID == pid && te.th32ThreadID != self && nl < 1024) live[nl++] = te.th32ThreadID;
     } while (Thread32Next(s, &te));
     CloseHandle(s);
+    int k = 0;                                                                   // drop threads that have exited (so new ones, e.g. worker pools, fit)
+    for (int i = 0; i < g_nthr; ++i) {
+        int on = 0; for (int j = 0; j < nl; ++j) if (live[j] == g_thr[i].tid) { on = 1; break; }
+        if (on || g_thr[i].n) g_thr[k++] = g_thr[i]; else CloseHandle(g_thr[i].h);   // samples still to be reported: keep until the next dump
+    }
+    g_nthr = k;
+    for (int j = 0; j < nl && g_nthr < MAX_THR; ++j) {
+        int i; for (i = 0; i < g_nthr; ++i) if (g_thr[i].tid == live[j]) break;
+        if (i < g_nthr) continue;
+        HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, live[j]);
+        if (!h) continue;
+        memset(&g_thr[g_nthr], 0, sizeof(Thr)); g_thr[g_nthr].tid = live[j]; g_thr[g_nthr].h = h; ++g_nthr;
+    }
 }
 
-static void count_rva(unsigned rva)
+static void count_rva_in(Rva* g_rva, unsigned rva)
 {
     unsigned i = (rva * 2654435761u) & (RVA_SLOTS - 1);
     for (unsigned k = 0; k < RVA_SLOTS; ++k, i = (i + 1) & (RVA_SLOTS - 1)) {
@@ -88,6 +99,7 @@ static void count_rva(unsigned rva)
     }
 }
 
+static void count_rva(unsigned rva) { count_rva_in(g_rva, rva); }
 static int cmp_rva(const void* a, const void* b) { unsigned x = ((const Rva*)a)->n, y = ((const Rva*)b)->n; return x < y ? 1 : x > y ? -1 : 0; }
 
 static void dump(double secs, unsigned rounds)
@@ -113,8 +125,13 @@ static void dump(double secs, unsigned rounds)
     qsort(top, n, sizeof(Rva), cmp_rva);
     fprintf(f, "PhysXCore.dll: %u samples, %d distinct RVAs; hottest:\n", tot, n);
     for (int i = 0; i < n && i < 400; ++i) fprintf(f, "  %08x %6u %5.2f%%\n", top[i].rva, top[i].n, 100.0 * top[i].n / (tot ? tot : 1));
+    n = 0; tot = 0;
+    for (int i = 0; i < RVA_SLOTS; ++i) if (g_srva[i].n) { top[n++] = g_srva[i]; tot += g_srva[i].n; }
+    qsort(top, n, sizeof(Rva), cmp_rva);
+    fprintf(f, "PhysXLoader.dll: %u samples, %d distinct RVAs; hottest:\n", tot, n);
+    for (int i = 0; i < n && i < 60; ++i) fprintf(f, "  %08x %6u %5.2f%%\n", top[i].rva, top[i].n, 100.0 * top[i].n / (tot ? tot : 1));
     fclose(f);
-    memset(g_rva, 0, sizeof(g_rva));
+    memset(g_rva, 0, sizeof(g_rva)); memset(g_srva, 0, sizeof(g_srva));
     for (int t = 0; t < g_nthr; ++t) { Thr* T = &g_thr[t]; T->n = T->core = T->wait = 0; memset(T->per_mod, 0, sizeof(T->per_mod)); }
 }
 
@@ -137,6 +154,7 @@ static DWORD WINAPI sample_thread(LPVOID unused)
             if (is_wait_mod(m)) { ++T->wait; continue; }
             if (m >= 0) { ++T->per_mod[m]; ++g_mod[m].n; }
             if (ip >= g_core_lo && ip < g_core_hi) { ++T->core; count_rva((unsigned)(ip - g_core_lo)); }
+            else if (ip >= g_self_lo && ip < g_self_hi) count_rva_in(g_srva, (unsigned)(ip - g_self_lo));
         }
         ++rounds;
         if (now - start >= secs * 1000) { dump((now - start) / 1000.0, rounds); start = now; rounds = 0; }

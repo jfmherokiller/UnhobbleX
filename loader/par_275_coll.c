@@ -54,6 +54,10 @@ static volatile DWORD g_collect_tid;
 static Call* g_calls; static unsigned g_ncalls, g_capcalls;
 static Task* g_tasks; static unsigned g_ntasks, g_captasks;
 static int g_check;
+// check mode: mismatching dwords by offset. The output slot is two 32-byte copies of 8-float stack buffers of 0x2AAD50 whose last float (slot +28 and
+// +60) the function never writes, so those carry stack garbage from whatever ran before on that thread, in the original as well; g_pad_ok leaves them
+// out of the comparison (PXPAR_CM2PAD=1 compares them too).
+static unsigned long long g_diff_rec[PREC / 4], g_diff_out[OUTREC / 4]; static int g_pad_ok = 1;
 static struct { unsigned long long steps, par_steps, calls, parts, mism, shared_bad, checked; double us, us_par; DWORD last; } g_st;
 static LARGE_INTEGER g_freq;
 
@@ -155,9 +159,12 @@ static void run_checked(int threads)
     o = 0; unsigned long long bad = 0;
     for (unsigned i = 0; i < g_ncalls; ++i) { const Call* c = &g_calls[i]; size_t np = (size_t)c->a[3];
         for (size_t p = 0; p < np; ++p) {
-            int b1 = memcmp(par + o + p * PREC, (void*)(size_t)(c->a[0] + PREC * p), PREC) != 0;
-            int b2 = memcmp(par + o + np * PREC + p * OUTREC, (void*)(size_t)(c->a[1] + OUTREC * (c->a[4] + p)), OUTREC) != 0;
-            if (b1 || b2) { if (++bad <= 3 && g_st.mism < 10) logf_("par/cm2: CHECK mismatch in packet first=%u particle %u (%s)", c->a[4], (unsigned)p, b1 ? "record" : "output"); }
+            const unsigned char* pr = par + o + p * PREC; const unsigned char* sr = (const unsigned char*)(size_t)(c->a[0] + PREC * p);
+            const unsigned char* po = par + o + np * PREC + p * OUTREC; const unsigned char* so = (const unsigned char*)(size_t)(c->a[1] + OUTREC * (c->a[4] + p));
+            int b = 0;
+            for (int k = 0; k < PREC; k += 4) if (memcmp(pr + k, sr + k, 4)) { ++g_diff_rec[k / 4]; b = 1; }
+            for (int k = 0; k < OUTREC; k += 4) if (memcmp(po + k, so + k, 4) && !((k == 28 || k == 60) && g_pad_ok)) { ++g_diff_out[k / 4]; b = 1; }
+            if (b) ++bad;
         }
         o += np * (PREC + OUTREC); }
     g_st.mism += bad; ++g_st.checked;
@@ -190,6 +197,10 @@ static void __fastcall stage_hook(void* ctx, void* edx, unsigned a1, unsigned a2
     if (now - g_st.last >= 5000) {
         if (g_st.steps) logf_("par/cm2: collision stage %llu steps (%llu threaded, %d threads), %.0f packets / %.0f particles per step, %.2f ms per step",
                               g_st.steps, g_st.par_steps, threads, (double)g_st.calls / g_st.steps, (double)g_st.parts / g_st.steps, g_st.us / g_st.steps / 1000.0);
+        if (g_check) { char b[512]; int n = 0; b[0] = 0;
+            for (int k = 0; k < PREC / 4; ++k) if (g_diff_rec[k] && n < 480) n += snprintf(b + n, sizeof b - n, " rec+%d:%llu", k * 4, g_diff_rec[k]);
+            for (int k = 0; k < OUTREC / 4; ++k) if (g_diff_out[k] && n < 480) n += snprintf(b + n, sizeof b - n, " out+%d:%llu", k * 4, g_diff_out[k]);
+            if (n) logf_("par/cm2: CHECK differing dwords:%s", b); }
         if (g_check) logf_("par/cm2: CHECK %llu threaded steps re-run serially: %llu particle mismatches, %llu steps with shared input changed (both must be 0)", g_st.checked, g_st.mism, g_st.shared_bad);
         g_st.steps = g_st.par_steps = g_st.calls = g_st.parts = 0; g_st.us = g_st.us_par = 0; g_st.checked = 0; g_st.last = now;
     }
@@ -211,6 +222,7 @@ void par_275_coll_install(unsigned char* base, const char* dir)
     char p[MAX_PATH * 2], v[8];
     g_base = base; QueryPerformanceFrequency(&g_freq);
     snprintf(p, sizeof(p), "%spar_cm2check.txt", dir);
+    if (GetEnvironmentVariableA("PXPAR_CM2PAD", v, sizeof v) && v[0] == '1') g_pad_ok = 0;
     g_check = GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES || (GetEnvironmentVariableA("PXPAR_CM2CHECK", v, sizeof v) && v[0] == '1');
     snprintf(p, sizeof(p), "%spar_cm2serial.txt", dir);
     if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES || (GetEnvironmentVariableA("PXPAR_CM2SERIAL", v, sizeof v) && v[0] == '1')) { logf_("par/cm2: collision stays serial (par_cm2serial.txt / PXPAR_CM2SERIAL)"); return; }
