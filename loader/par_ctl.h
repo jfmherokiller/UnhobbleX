@@ -24,6 +24,7 @@
 #define PC_GAME_CRYO     5
 #define PC_GAME_MAFIA    6
 #define PC_GAME_ARKHAM_CITY 7     // Batman: Arkham City (par_bl2.c collision and SPH)
+#define PC_GAME_CM2      8        // Crazy Machines 2 (PhysX 2.7.5.22: exact fluid helpers, par_275.c)
 
 #define PC_FLAG_PAR      1                  // step ran in parallel
 #define PC_FLAG_SMALL    2                  // hook on, but too little work: ran serially

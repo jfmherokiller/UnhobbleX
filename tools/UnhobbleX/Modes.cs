@@ -19,7 +19,7 @@ namespace UnhobbleX
 {
     enum PhysMode { Off = 0, Exact = 1, Enhanced = 2, ProMax = 3, Gpu = 4 }
 
-    static class GameId { public const int None = 0, Metro = 1, Borderlands2 = 2, Arkham = 3, MirrorsEdge = 4, Cryostasis = 5, Mafia2 = 6, ArkhamCity = 7; }               // ParCtl.game (loader/par_ctl.h, PC_GAME_*)
+    static class GameId { public const int None = 0, Metro = 1, Borderlands2 = 2, Arkham = 3, MirrorsEdge = 4, Cryostasis = 5, Mafia2 = 6, ArkhamCity = 7, CrazyMachines2 = 8; }               // ParCtl.game (loader/par_ctl.h, PC_GAME_*)
     static class EffectsStatus { public const int Absent = 0, Ready = 1, Active = 2, Failed = 3; }              // ParCtl.effects_status (0xD0): the SDK bridge says what it is doing
 
     // ParCtl.physx_processor (0x13C, loader/par_ctl.h PC_PROC_*): bit 8 known, bits 0-1 what the SDK got (0 CPU, 1 GPU), bits 4-5 the request it was launched with.

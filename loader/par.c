@@ -33,6 +33,7 @@ extern void logf_(const char* fmt, ...);
 extern int  par_bl2_try_install(HMODULE core, int stats, int skip);
 extern int  par_280_install(unsigned char* base, int which);
 extern void par_273_install(unsigned char* base);
+extern void par_275_install(unsigned char* base);
 extern void par_283_tri_install(unsigned char* base, const char* dir);
 extern void ll_debris_install(unsigned char* core, const char* dir);
 extern void par_283_tri_report(void);
@@ -1077,6 +1078,13 @@ void par_install(HMODULE core, const char* dir)
             }
             return;
         }
+    }
+    // 2.7.5.22 core of PhysX System Software 9.09.1112, pinned for Crazy Machines 2 (par_275.c): exact fluid helpers only so far (cell-hash CRC, floor).
+    if (par_core_file_matches(core, 4789528, 0x1AB00C3Bu)) {
+        g_threads = n; par_ctl_set_game(PC_GAME_CM2);
+        par_275_install(g_base);
+        logf_("par: hook installed in core 2.7.5.22, 4,789,528 bytes (Crazy Machines 2; exact fluid helpers), %s", enabled ? "ENABLED" : "dormant");
+        return;
     }
     // 2.8.1.58 of PhysX System Software 9.23.1019 (what current NVIDIA drivers install; Arkham): the audited 2.8.1.51 source recompiled with frame pointers,
     // not a moved copy. Only the threaded collision stage is mapped on it (par_280.c checks its code and both call sites); cloth stays the stock code.
