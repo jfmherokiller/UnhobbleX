@@ -1083,7 +1083,7 @@ void par_install(HMODULE core, const char* dir)
     if (par_core_file_matches(core, 4789528, 0x1AB00C3Bu)) {
         g_threads = n; par_ctl_set_game(PC_GAME_CM2);
         par_275_install(g_base);
-        logf_("par: hook installed in core 2.7.5.22, 4,789,528 bytes (Crazy Machines 2; exact fluid helpers), %s", enabled ? "ENABLED" : "dormant");
+        logf_("par: hook installed in core 2.7.5.22, 4,789,528 bytes (Crazy Machines 2; exact fluid helpers + threaded collision), %s, %d threads total", enabled ? "ENABLED" : "dormant", n);
         return;
     }
     // 2.8.1.58 of PhysX System Software 9.23.1019 (what current NVIDIA drivers install; Arkham): the audited 2.8.1.51 source recompiled with frame pointers,

@@ -10,13 +10,16 @@
 //   0x296A90 cell-hash CRC (bitwise step 0x296990), called from 0x296B55 and 0x296BD5 (packet lookup 0x296BB0); both callers use only ax afterwards
 //   0x2B4046 CRT floor (control word 0x173F, helper 0x2B603A at +0x13)
 // Both give the same result for every input, so the simulation stays bit for bit the same. They follow the panel's switch like the 2.7.3 ones.
+// The particle collision (the 2/3) runs on several threads with the same result: par_275_coll.c.
 #include <windows.h>
 #include "par_ctl.h"
 
 extern void logf_(const char* fmt, ...);
+extern void par_275_coll_install(unsigned char* base, const char* dir);
 extern void par_fluid_helpers_install(unsigned char* base, unsigned crc, unsigned crcbit, unsigned call1, unsigned call2, unsigned floor_, unsigned ctrlfp, int framed);
 
 void par_275_install(unsigned char* base)
 {
     par_fluid_helpers_install(base, 0x296A90, 0x296990, 0x296B55, 0x296BD5, 0x2B4046, 0x2B603A, 0);
+    par_275_coll_install(base, g_ctl->dir);                              // particle collision on several threads, same result (par_275_coll.c)
 }
