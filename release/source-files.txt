@@ -90,6 +90,7 @@ loader/par_metro_take.c
 loader/par_overlay.c
 loader/par_overlay.h
 loader/par_overlay_dxgi.c
+loader/par_sample.c
 loader/par_overlay_font.LICENSE.txt
 loader/par_overlay_font.h
 loader/par_overlay_gfx.c

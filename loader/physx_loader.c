@@ -69,6 +69,38 @@ static LONG CALLBACK veh(PEXCEPTION_POINTERS ep)
         modname((void*)sp[i], mn, sizeof(mn), &off);
         if (mn[0] && (strstr(mn, "PhysX") || strstr(mn, "metro2033"))) { logf_("  stack+%03x: %08lx %s+0x%x", i * 4, sp[i], mn, off); ++shown; }
     }
+    // Wild jump diagnostics (an access violation whose EIP lies in no module): list every stack dword that is a plausible return address
+    // (the bytes before it encode a call) with module+offset, back to the stack base, so the real call chain is visible even when the frame
+    // that jumped was FPO or the return address it used was corrupted.  PXPAR_CRASHDUMP=1 also writes one full-memory minidump to
+    // <game>\unhobblex_wild_jump.dmp.
+    char eipmod[128]; unsigned eipoff; modname((void*)c->Eip, eipmod, sizeof(eipmod), &eipoff);   // (mn was reused by the stack loop above)
+    if (code == 0xC0000005 && !eipmod[0]) {
+        static LONG wild = 0;
+        if (InterlockedIncrement(&wild) == 1) {
+            NT_TIB* tib = (NT_TIB*)NtCurrentTeb(); DWORD* top = (DWORD*)tib->StackBase; int n = 0;
+            for (DWORD* p = (DWORD*)c->Esp - 16; p < top && n < 80; ++p) {
+                if (IsBadReadPtr(p, 4)) continue;
+                unsigned char* v = (unsigned char*)*p; char m2[128]; unsigned o2;
+                if (!modname(v, m2, sizeof(m2), &o2)[0] || IsBadReadPtr(v - 7, 7)) continue;
+                int call = v[-5] == 0xE8 || (v[-2] == 0xFF && (v[-1] & 0xF8) == 0xD0) || (v[-3] == 0xFF && (v[-2] & 0xF8) == 0x50) ||
+                           (v[-6] == 0xFF && (v[-5] == 0x15 || (v[-5] & 0xF8) == 0x90)) || (v[-2] == 0xFF && (v[-1] & 0xF8) == 0x10) ||
+                           (v[-7] == 0xFF && v[-6] == 0x94) || (v[-4] == 0xFF && v[-3] == 0x54);
+                if (call) { logf_("  wild: esp%+05d: %08lx %s+0x%x", (int)((char*)p - (char*)c->Esp), *p, m2, o2); ++n; }
+            }
+            char e2[8];
+            if (GetEnvironmentVariableA("PXPAR_CRASHDUMP", e2, sizeof(e2)) && e2[0] == '1') {
+                typedef BOOL (WINAPI *dump_fn)(HANDLE, DWORD, HANDLE, int, void*, void*, void*);
+                HMODULE dh = LoadLibraryA("dbghelp.dll"); dump_fn dump = dh ? (dump_fn)GetProcAddress(dh, "MiniDumpWriteDump") : NULL;
+                char path[MAX_PATH * 2]; snprintf(path, sizeof(path), "%sunhobblex_wild_jump.dmp", g_dir);
+                HANDLE f = dump ? CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+                if (f != INVALID_HANDLE_VALUE) {
+                    struct { DWORD tid; PEXCEPTION_POINTERS ep; BOOL client; } info = { GetCurrentThreadId(), ep, FALSE };
+                    BOOL ok = dump(GetCurrentProcess(), GetCurrentProcessId(), f, 0x2 /* full memory */, &info, NULL, NULL);
+                    CloseHandle(f); logf_("  wild: memory dump %s %s", path, ok ? "written" : "FAILED");
+                }
+            }
+        }
+    }
     // Own-fluid preview diagnostics: an access violation in BL2's packet sync (0x847510..0x847746) writes one memory dump with the
     // game's heap to %TEMP%\unhobblex_bl2_packet_sync.dmp (large: about the game's memory use), for offline analysis with cdb.
     {
@@ -204,6 +236,7 @@ void par_report(void);
 void par_bg_start(const char* dir);
 void par_bl2_ue3_start(const char* dir);
 void par_metro_take_start(const char* dir);
+void par_sample_start(const char* dir);
 
 static HMODULE get_core(unsigned ver)
 {
@@ -498,6 +531,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
         par_bg_start(g_dir);        // optional background mode (par_bgactive.txt): before the game can create and show its window
         par_bl2_ue3_start(g_dir);   // BL2 only, PXPAR_BL2_UE3=1: native engine access and hooks, with a self-test (par_bl2_ue3.c)
         par_metro_take_start(g_dir); // Last Light only, par_metro_take.txt: scripted firing for a benchmark take (par_metro_take.c)
+        par_sample_start(g_dir);     // optional sampling profiler (PXPAR_SAMPLE=1 / par_sample.txt): physx_sample.txt (par_sample.c)
     } else if (reason == DLL_PROCESS_DETACH) {
         par_report();
         logf_("physx_loader detach (process ending)");
